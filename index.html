@@ -1,0 +1,1083 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 相册与视频自动归类 · 飞轮可视化</title>
+  <style>
+    :root {
+      --bg: #050914;
+      --panel: #0b1222;
+      --card: rgba(15, 23, 42, 0.78);
+      --border: rgba(56, 189, 248, 0.22);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --blue: #2563eb;
+      --green: #10b981;
+      --rose: #fb7185;
+      --rose-bg: rgba(136, 19, 55, 0.34);
+      --rose-border: rgba(251, 113, 133, 0.45);
+    }
+    body.theme-light {
+      --bg: #f8f9fb;
+      --panel: #ffffff;
+      --card: #fbfcfd;
+      --border: #e5e7eb;
+      --text: #111827;
+      --muted: #6b7280;
+      --cyan: #2563eb;
+      --rose: #e11d48;
+      --rose-bg: #fff1f2;
+      --rose-border: #fecdd3;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+      background:
+        radial-gradient(circle at 16% 52%, rgba(56, 189, 248, 0.14), transparent 44%),
+        radial-gradient(circle at 82% 24%, rgba(99, 102, 241, 0.12), transparent 42%),
+        var(--bg);
+      color: var(--text);
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    body.theme-light {
+      background: var(--bg);
+    }
+
+    /* 控制抽屉（沉浸录屏模式下自动完全隐藏） */
+    .control-bar {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 18px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      z-index: 30;
+    }
+    body.immersive .control-bar, body.immersive .taxonomy-bar { display: none !important; }
+    .taxonomy-bar {
+      background: rgba(11, 18, 34, 0.92);
+      border-bottom: 1px solid var(--border);
+      padding: 6px 18px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      z-index: 25;
+    }
+    body.theme-light .taxonomy-bar { background: #f8fafc; }
+    .taxonomy-bar input {
+      flex: 1;
+      min-width: 260px;
+      padding: 5px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 12.5px;
+      background: rgba(15, 23, 42, 0.85);
+      color: var(--text);
+    }
+    body.theme-light .taxonomy-bar input { background: #fff; }
+    .floating-exit {
+      display: none;
+      position: fixed;
+      top: 10px;
+      right: 12px;
+      z-index: 100;
+      gap: 6px;
+      opacity: 0.25;
+      transition: opacity 0.2s;
+    }
+    .floating-exit:hover { opacity: 1; }
+    body.immersive .floating-exit { display: flex; }
+
+    .inp {
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      font-size: 12px;
+      background: rgba(15, 23, 42, 0.85);
+      color: var(--text);
+    }
+    body.theme-light .inp { background: #f9fafb; }
+    .inp.folder { width: 220px; }
+    .inp.api { width: 160px; }
+    .inp.model { width: 118px; }
+    .btn {
+      padding: 6px 12px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: rgba(30, 41, 59, 0.85);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s;
+    }
+    .btn:hover { background: rgba(51, 65, 85, 0.95); border-color: var(--cyan); }
+    body.theme-light .btn { background: #fff; }
+    body.theme-light .btn:hover { background: #f3f4f6; }
+    .btn.primary { background: linear-gradient(135deg, #0284c7, #4f46e5); color: #fff; border-color: #38bdf8; box-shadow: 0 0 14px rgba(56, 189, 248, 0.28); }
+    .btn.primary:hover { filter: brightness(1.12); }
+    .btn.dark { background: #0f172a; color: #38bdf8; border-color: rgba(56, 189, 248, 0.45); }
+    .btn.green { background: linear-gradient(135deg, #059669, #10b981); color: #fff; border-color: #34d399; }
+    .btn:disabled { opacity: 0.35; cursor: not-allowed; box-shadow: none; }
+
+    /* 顶部居中四大全息计数器 */
+    .header-stats {
+      background: rgba(6, 11, 24, 0.96);
+      backdrop-filter: blur(10px);
+      padding: 12px 24px 10px;
+      display: flex;
+      justify-content: center;
+      align-items: baseline;
+      gap: 58px;
+      border-bottom: 1px solid var(--border);
+      position: relative;
+      z-index: 60;
+    }
+    body.theme-light .header-stats { background: #fff; }
+    .stat-item { text-align: center; }
+    .stat-label { font-size: 11.5px; color: var(--muted); font-weight: 600; letter-spacing: 1px; margin-bottom: 2px; }
+    .stat-val {
+      font-size: 34px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.5px;
+      line-height: 1.05;
+      color: #f8fafc;
+      text-shadow: 0 0 18px rgba(56, 189, 248, 0.35);
+    }
+    body.theme-light .stat-val { color: #111827; text-shadow: none; }
+    .stat-val small { font-size: 15px; font-weight: 500; color: #64748b; margin-left: 2px; text-shadow: none; }
+    .stat-item.review .stat-val { color: var(--rose); text-shadow: 0 0 18px rgba(251, 113, 133, 0.4); }
+
+    /* 主舞台：左侧科幻全息贴边飞轮 + 右侧毛玻璃分类卡片 */
+    .stage {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 36% 64%;
+      position: relative;
+      min-height: 0;
+      background-image:
+        linear-gradient(rgba(56, 189, 248, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56, 189, 248, 0.04) 1px, transparent 1px);
+      background-size: 36px 36px;
+      overflow: hidden;
+    }
+    body.theme-light .stage { background: #fff; background-image: none; }
+    /* 全屏 SVG 能量射线层 */
+    #ray-svg {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 40;
+      filter: drop-shadow(0 0 5px rgba(56, 189, 248, 0.55));
+    }
+    body.theme-light #ray-svg { filter: none; }
+
+    /* 左侧巨型半圆胶片飞轮 */
+    .wheel-pane {
+      position: relative;
+      height: 100%;
+      overflow: hidden;
+    }
+    .wheel-rotor {
+      position: absolute;
+      inset: 0;
+      will-change: transform;
+    }
+    #wheel-bg-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      overflow: visible;
+    }
+    .wheel-nodes {
+      position: absolute;
+      inset: 0;
+    }
+    .w-node {
+      position: absolute;
+      width: 38px;
+      height: 38px;
+      border-radius: 5px;
+      object-fit: cover;
+      border: 1.5px solid rgba(56, 189, 248, 0.72);
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.25);
+      transform: translate(-50%, -50%);
+      transition: opacity 0.25s, transform 0.25s;
+      background: #1e293b;
+    }
+    body.theme-light .w-node { border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.18); background: #e5e7eb; }
+    .w-node.done { opacity: 0.14; transform: translate(-50%, -50%) scale(0.55); box-shadow: none; }
+    .w-node.active { z-index: 5; transform: translate(-50%, -50%) scale(1.38); box-shadow: 0 0 0 2px #38bdf8, 0 0 18px #38bdf8; }
+
+    /* 右侧毛玻璃分类网格 */
+    .cards-pane {
+      padding: 12px 22px 12px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      overflow-y: auto;
+      min-height: 0;
+    }
+    .group-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #7dd3fc;
+      letter-spacing: 0.8px;
+      margin-bottom: 7px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    body.theme-light .group-title { color: #4b5563; }
+    .cat-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .cat-card {
+      background: var(--card);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 9px 10px;
+      min-height: 118px;
+      display: flex;
+      flex-direction: column;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.28);
+      transition: transform 0.16s, border-color 0.16s, box-shadow 0.16s;
+    }
+    body.theme-light .cat-card { box-shadow: none; }
+    .cat-card.hit {
+      transform: scale(1.02);
+      border-color: #38bdf8;
+      box-shadow: 0 0 22px rgba(56, 189, 248, 0.32), inset 0 0 12px rgba(56, 189, 248, 0.14);
+    }
+    .cat-card.review-card {
+      background: var(--rose-bg);
+      border-color: var(--rose-border);
+    }
+    .cat-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 7px;
+      gap: 6px;
+    }
+    .cat-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: #f1f5f9;
+    }
+    body.theme-light .cat-title { color: #1f2937; }
+    .cat-card.review-card .cat-title { color: var(--rose); }
+    .cat-num {
+      font-size: 16px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: #38bdf8;
+      text-shadow: 0 0 10px rgba(56, 189, 248, 0.4);
+    }
+    body.theme-light .cat-num { color: #111827; text-shadow: none; }
+    .cat-card.review-card .cat-num { color: var(--rose); }
+    .thumb-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+    }
+    .t-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1;
+      border-radius: 4px;
+      overflow: hidden;
+      background: #1e293b;
+      border: 1px solid rgba(255,255,255,0.08);
+      animation: popIn 0.22s cubic-bezier(.22,1,.36,1);
+    }
+    body.theme-light .t-wrap { background: #e5e7eb; border: none; }
+    .t-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .play-badge {
+      position: absolute;
+      right: 2px;
+      bottom: 2px;
+      background: rgba(2, 6, 23, 0.78);
+      color: #38bdf8;
+      font-size: 8px;
+      padding: 1px 3px;
+      border-radius: 3px;
+      line-height: 1;
+    }
+    @keyframes popIn {
+      from { transform: scale(0.45); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+
+    #fly-layer { position: fixed; inset: 0; pointer-events: none; z-index: 50; }
+    .flyer {
+      position: fixed;
+      width: 42px;
+      height: 42px;
+      border-radius: 6px;
+      object-fit: cover;
+      border: 2px solid #38bdf8;
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.75);
+      will-change: transform, opacity;
+    }
+    body.theme-light .flyer { border-color: #fff; box-shadow: 0 6px 18px rgba(15,23,42,0.24); }
+
+    .footer {
+      background: rgba(6, 11, 24, 0.96);
+      border-top: 1px solid var(--border);
+      padding: 6px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+      position: relative;
+      z-index: 60;
+    }
+    body.theme-light .footer { background: #fff; }
+    .safe-tag {
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      color: #34d399;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    body.theme-light .safe-tag { background: #ecfdf5; border: none; color: #047857; }
+  </style>
+</head>
+<body>
+  <!-- 顶部配置与操作栏 -->
+  <div class="control-bar">
+    <button class="btn primary" id="btnAiRun" disabled>▶ 真AI看图归类</button>
+    <button class="btn dark" id="btnReplay" disabled>↻ 0费用重播飞轮</button>
+    <button class="btn green" id="btnArchive" disabled>写入真实目录+CSV</button>
+    <button class="btn" id="btnImmersive">沉浸录屏</button>
+    <button class="btn" id="btnTheme">☀️ 切换白底</button>
+    <button class="btn" id="btnPick">📂 选择文件夹</button>
+    <input id="folderInput" class="inp folder" placeholder="点击左侧「选择文件夹」或粘贴本地路径..." />
+    <button class="btn" id="btnScan">加载文件夹</button>
+    <select id="presetSelect" class="inp">
+      <option value="https://dashscope.aliyuncs.com/compatible-mode/v1|qwen-vl-plus">预设：阿里云百炼 (qwen-vl-plus)</option>
+      <option value="https://dashscope.aliyuncs.com/compatible-mode/v1|qwen3-vl-plus">预设：阿里云百炼 (qwen3-vl-plus)</option>
+      <option value="custom">自定义 OpenAI 兼容视觉接口</option>
+    </select>
+    <input id="apiBase" class="inp api" placeholder="API Base URL" />
+    <input id="apiModel" class="inp model" placeholder="视觉模型名" />
+    <input id="apiKey" type="password" class="inp api" placeholder="填入你的视觉 API Key（仅存本机）" />
+  </div>
+
+  <!-- 专属分类方案栏（第一阶段 AI 抽样本文件夹真实画面自动生成，支持人工微调，沉浸录屏时自动隐藏） -->
+  <div class="taxonomy-bar">
+    <button class="btn" id="btnDiscover" disabled>✨ AI抽样定制专属分类</button>
+    <span>照片分类（顿号/逗号分隔，可改）：</span>
+    <input id="photoCatsInput" placeholder="点左侧「AI抽样定制专属分类」根据你的相册内容自动生成，也可直接手写..." />
+    <button class="btn" id="btnClearProg" disabled>清空旧进度</button>
+  </div>
+
+  <!-- 沉浸录屏悬浮控制（鼠标移到右上角才显现） -->
+  <div class="floating-exit">
+    <button class="btn dark" id="btnFloatReplay">↻ 重播飞轮</button>
+    <button class="btn" id="btnFloatExit">退出沉浸</button>
+  </div>
+
+  <!-- 顶部居中 4 大实时计数器 -->
+  <div class="header-stats">
+    <div class="stat-item">
+      <div class="stat-label">待整理</div>
+      <div class="stat-val" id="s-pending">0</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-label">照片</div>
+      <div class="stat-val"><span id="s-photo">0</span><small id="s-photo-t">/0</small></div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-label">视频</div>
+      <div class="stat-val"><span id="s-video">0</span><small id="s-video-t">/0</small></div>
+    </div>
+    <div class="stat-item review">
+      <div class="stat-label">待检查</div>
+      <div class="stat-val"><span id="s-review">0</span><small id="s-review-t">/0</small></div>
+    </div>
+  </div>
+
+  <!-- 主画布：左侧巨型胶片飞轮 + 右侧分类网格 -->
+  <div class="stage">
+    <div class="wheel-pane" id="wheelPane">
+      <div class="wheel-rotor" id="wheelRotor">
+        <svg id="wheel-bg-svg"></svg>
+        <div class="wheel-nodes" id="wheelNodes"></div>
+      </div>
+    </div>
+
+    <div class="cards-pane">
+      <div>
+        <div class="group-title">照片分类</div>
+        <div class="cat-grid" id="grid-photo"></div>
+      </div>
+      <div id="video-section">
+        <div class="group-title">视频分类</div>
+        <div class="cat-grid" id="grid-video"></div>
+      </div>
+      <div id="review-section">
+        <div class="group-title" style="color:#e11d48">待检查（模糊 / 重复 / 不确定 · 绝不删图）</div>
+        <div class="cat-grid" id="grid-review"></div>
+      </div>
+    </div>
+  </div>
+
+  <svg id="ray-svg"></svg>
+  <div id="fly-layer"></div>
+
+  <div class="footer">
+    <div id="statusText">请粘贴本地照片/视频副本文件夹路径并点击「加载文件夹」</div>
+    <div class="safe-tag">🔒 0 误删保护 · 原件不动 · 每 50 个写进度表支持断点续传</div>
+  </div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    let data = null;
+    let nodes = [];
+    let running = false;
+    let stopRequested = false;
+    let videoCategories = [];
+    let wheelAngle = 0;
+    let wheelSpinSpeed = 0;
+    let wheelRaf = null;
+    let wheelLastTs = 0;
+    let wheelGeom = { cx: 0, cy: 0, R: 320 };
+
+    function startWheelSpin(degPerSec) {
+      wheelSpinSpeed = degPerSec;
+      if (wheelRaf) return;
+      wheelLastTs = performance.now();
+      const tick = (now) => {
+        const dt = (now - wheelLastTs) / 1000;
+        wheelLastTs = now;
+        wheelAngle = (wheelAngle + wheelSpinSpeed * dt) % 360;
+        const rotor = $('wheelRotor');
+        if (rotor) rotor.style.transform = `rotate(${wheelAngle.toFixed(2)}deg)`;
+        if (wheelSpinSpeed > 0.01) {
+          wheelRaf = requestAnimationFrame(tick);
+        } else {
+          wheelRaf = null;
+        }
+      };
+      wheelRaf = requestAnimationFrame(tick);
+    }
+    function stopWheelSpin() {
+      wheelSpinSpeed = 0;
+      if (wheelRaf) {
+        cancelAnimationFrame(wheelRaf);
+        wheelRaf = null;
+      }
+    }
+
+    // 从浏览器 localStorage 或本机 .local_config.json（已加入 .gitignore）恢复配置
+    async function restorePrefs() {
+      $('folderInput').value = localStorage.getItem('ps_folder') || '';
+      $('apiBase').value = localStorage.getItem('ps_base') || 'https://dashscope.aliyuncs.com/compatible-mode/v1';
+      $('apiModel').value = localStorage.getItem('ps_model') || 'qwen3-vl-plus';
+      $('apiKey').value = localStorage.getItem('ps_key') || '';
+      if (!$('apiKey').value) {
+        try {
+          const r = await fetch('/api/local-config').then(x => x.json());
+          if (r.ok && r.config && r.config.api_key) {
+            $('apiBase').value = r.config.api_base || $('apiBase').value;
+            $('apiModel').value = r.config.api_model || $('apiModel').value;
+            $('apiKey').value = r.config.api_key;
+            $('presetSelect').value = 'custom';
+            savePrefs();
+            $('statusText').textContent = `已自动接入本机视觉模型（${$('apiModel').value}），选择文件夹后即可点「▶ 真AI看图归类」`;
+          }
+        } catch (_) {}
+      }
+    }
+    function savePrefs() {
+      localStorage.setItem('ps_folder', $('folderInput').value.trim());
+      localStorage.setItem('ps_base', $('apiBase').value.trim());
+      localStorage.setItem('ps_model', $('apiModel').value.trim());
+      localStorage.setItem('ps_key', $('apiKey').value.trim());
+    }
+
+    $('presetSelect').addEventListener('change', () => {
+      const v = $('presetSelect').value;
+      if (v !== 'custom') {
+        const [b, m] = v.split('|');
+        $('apiBase').value = b;
+        $('apiModel').value = m;
+        savePrefs();
+      }
+    });
+
+    async function pickFolder() {
+      $('statusText').textContent = '请在弹出的系统窗口中选择本地照片/视频副本文件夹...';
+      try {
+        const resp = await fetch('/api/pick-folder', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: '{}'
+        }).then(x => x.json());
+        if (resp.ok && resp.folder) {
+          $('folderInput').value = resp.folder;
+          savePrefs();
+          await scan();
+        } else if (resp.cancelled) {
+          $('statusText').textContent = '已取消选择文件夹';
+        } else {
+          $('statusText').textContent = '选择文件夹失败：' + (resp.error || '未知错误');
+        }
+      } catch (err) {
+        $('statusText').textContent = '无法连接本地服务，请确认 127.0.0.1:53900 正在运行：' + err.message;
+      }
+    }
+
+    async function scan() {
+      savePrefs();
+      const folder = $('folderInput').value.trim();
+      if (!folder) {
+        await pickFolder();
+        return;
+      }
+      $('statusText').textContent = '正在扫描文件夹并生成缩略图...';
+      try {
+        const resp = await fetch('/api/scan', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ folder, limit: 500 })
+        }).then(x => x.json());
+        if (!resp.ok) {
+          $('statusText').textContent = '扫描失败：' + resp.error;
+          return;
+        }
+        data = resp.data;
+        resetBoard(false);
+        $('btnAiRun').disabled = data.total === 0;
+        $('btnDiscover').disabled = data.total === 0;
+        $('btnClearProg').disabled = data.already_done === 0;
+        $('btnReplay').disabled = data.already_done === 0;
+        $('btnArchive').disabled = data.already_done === 0;
+        const doneMsg = data.total === 0
+          ? '该文件夹根目录下没有识别到照片或视频（仅扫描当前层级，请确认路径正确）'
+          : (data.already_done > 0
+            ? `检测到已有进度表：${data.already_done}/${data.total} 个已分类（可点「0费用重播飞轮」直接拍动画，或点「清空旧进度」按新分类重跑）`
+            : `已加载 ${data.total} 个文件（照片 ${data.photo_count} / 视频 ${data.video_count}），建议先点「✨ AI抽样定制专属分类」或直接点「▶ 真AI看图归类」`);
+        $('statusText').textContent = doneMsg;
+      } catch (err) {
+        $('statusText').textContent = '扫描请求异常：' + err.message;
+      }
+    }
+
+    function ensureCard(group, category) {
+      const boxId = group === 'video' ? 'grid-video' : (group === 'review' ? 'grid-review' : 'grid-photo');
+      const box = $(boxId);
+      const key = group + '::' + category;
+      let card = box.querySelector(`.cat-card[data-key="${CSS.escape(key)}"]`);
+      if (!card) {
+        card = document.createElement('div');
+        card.className = 'cat-card' + (group === 'review' ? ' review-card' : '');
+        card.dataset.key = key;
+        card.innerHTML = `
+          <div class="cat-header">
+            <span class="cat-title">📁 ${category}</span>
+            <span class="cat-num">0</span>
+          </div>
+          <div class="thumb-grid"></div>
+        `;
+        box.appendChild(card);
+      }
+      return card;
+    }
+
+    function resetBoard(clearCards = true) {
+      const items = data.items;
+      $('s-pending').textContent = items.length;
+      $('s-photo').textContent = 0;
+      $('s-photo-t').textContent = '/' + items.filter(i => i.media_type === 'photo').length;
+      $('s-video').textContent = 0;
+      $('s-video-t').textContent = '/' + items.filter(i => i.media_type === 'video').length;
+      $('s-review').textContent = 0;
+      $('s-review-t').textContent = '/' + items.filter(i => i.group === 'review' && i.classified).length;
+
+      if (clearCards) {
+        $('grid-photo').innerHTML = '';
+        $('grid-video').innerHTML = '';
+        $('grid-review').innerHTML = '';
+      }
+
+      // 构建左侧巨型贴边 360° 胶片飞轮：右缘精准贴近右侧卡片（仅留 28px 呼吸间隙），彻底消除空白断层
+      const pane = $('wheelPane');
+      const rect = pane.getBoundingClientRect();
+      const R = Math.max(rect.height * 0.72, rect.width * 1.05);
+      const cx = (rect.width - 28) - R;
+      const cy = rect.height * 0.50;
+      wheelGeom = { cx, cy, R };
+
+      const rotor = $('wheelRotor');
+      rotor.style.transformOrigin = `${cx}px ${cy}px`;
+      wheelAngle = 0;
+      rotor.style.transform = 'rotate(0deg)';
+
+      const container = $('wheelNodes');
+      const bgSvg = $('wheel-bg-svg');
+      container.innerHTML = '';
+      nodes = [];
+
+      // 沿完整 360° 胶片环铺满最多 116 张缩略图，旋转时上下不断有新图滚进来
+      const maxArcNodes = Math.min(items.length, 116);
+      const innerPts = [];
+
+      items.forEach((it, idx) => {
+        let x, y, rot = 0;
+        if (idx < maxArcNodes) {
+          const angle = ((idx / maxArcNodes) * 360 - 60) * (Math.PI / 180);
+          x = cx + Math.cos(angle) * R;
+          y = cy + Math.sin(angle) * R;
+          rot = (angle * 180) / Math.PI;
+        } else {
+          // 环内随机星图散点（保留视觉密度，最多显示 65 个内部缩略图防卡顿）
+          const a = ((idx * 137.5) % 360) * (Math.PI / 180);
+          const r = R * (0.42 + ((idx * 37) % 45) / 100);
+          x = cx + Math.cos(a) * r;
+          y = cy + Math.sin(a) * r;
+          innerPts.push([x, y]);
+        }
+
+        const img = document.createElement('img');
+        img.src = it.thumb_url;
+        img.loading = 'lazy';
+        img.className = 'w-node';
+        img.style.left = x + 'px';
+        img.style.top = y + 'px';
+        if (idx < maxArcNodes) {
+          img.style.transform = `translate(-50%, -50%) rotate(${rot.toFixed(1)}deg)`;
+        }
+        if (idx >= maxArcNodes + 65) {
+          img.style.display = 'none'; // 超出同屏渲染数仍参与计数与逻辑，保 60fps
+        }
+        container.appendChild(img);
+        nodes.push({ el: img, item: it, visible: idx < maxArcNodes + 65 });
+      });
+
+      // 绘制科幻全息双能量轨道环 + 虚线刻度环 + 内部星图连线
+      const isLight = document.body.classList.contains('theme-light');
+      const ringColor = isLight ? '#bfdbfe' : 'rgba(56, 189, 248, 0.55)';
+      const dashColor = isLight ? '#93c5fd' : 'rgba(129, 140, 248, 0.45)';
+      const meshColor = isLight ? '#d1d5db' : 'rgba(56, 189, 248, 0.25)';
+      let svgHtml = `
+        <circle cx="${cx}" cy="${cy}" r="${R + 24}" fill="none" stroke="${ringColor}" stroke-width="2"/>
+        <circle cx="${cx}" cy="${cy}" r="${R - 24}" fill="none" stroke="${ringColor}" stroke-width="2"/>
+        <circle cx="${cx}" cy="${cy}" r="${R + 34}" fill="none" stroke="${dashColor}" stroke-width="1.2" stroke-dasharray="6 10"/>
+        <circle cx="${cx}" cy="${cy}" r="${R - 36}" fill="none" stroke="${dashColor}" stroke-width="1" stroke-dasharray="3 8"/>
+      `;
+      for (let i = 0; i < Math.min(innerPts.length, 45); i++) {
+        for (let j = i + 1; j < Math.min(innerPts.length, 45); j++) {
+          const dx = innerPts[i][0] - innerPts[j][0];
+          const dy = innerPts[i][1] - innerPts[j][1];
+          if (dx * dx + dy * dy < 11000) {
+            svgHtml += `<line x1="${innerPts[i][0]}" y1="${innerPts[i][1]}" x2="${innerPts[j][0]}" y2="${innerPts[j][1]}" stroke="${meshColor}" stroke-width="0.8"/>`;
+          }
+        }
+      }
+      bgSvg.innerHTML = svgHtml;
+    }
+
+    function launchWithRay(node, card) {
+      const paneRect = $('wheelPane').getBoundingClientRect();
+      const from = node.visible ? node.el.getBoundingClientRect() : paneRect;
+      const inView = node.visible
+        && from.left > paneRect.left + 12
+        && from.right < paneRect.right + 12
+        && from.top > paneRect.top + 26
+        && from.bottom < paneRect.bottom - 26;
+
+      // 100% 数学锁死发射起点在飞轮可见外环内（上下留 28px 安全边距，绝不越界穿进顶栏和底栏！）
+      let sx, sy;
+      if (inView) {
+        sx = from.left + from.width / 2;
+        sy = from.top + from.height / 2;
+      } else {
+        const maxDy = Math.max(40, paneRect.height * 0.5 - 28);
+        const maxAng = Math.asin(Math.min(0.92, maxDy / Math.max(1, wheelGeom.R)));
+        const ang = -maxAng + Math.random() * (2 * maxAng);
+        sx = paneRect.left + wheelGeom.cx + Math.cos(ang) * wheelGeom.R;
+        sy = paneRect.top + wheelGeom.cy + Math.sin(ang) * wheelGeom.R;
+      }
+
+      const to = card.getBoundingClientRect();
+      const ex = to.left + to.width * (0.28 + Math.random() * 0.44);
+      const ey = to.top + to.height * (0.38 + Math.random() * 0.42);
+      const isReview = node.item.group === 'review';
+
+      // 1. 电影级流光弧形射线（二次贝塞尔曲线 + 起点光脉冲 + 渐隐尾迹）
+      const raySvg = $('ray-svg');
+      const mx = (sx + ex) * 0.5;
+      const my = (sy + ey) * 0.5 - (ey - sy) * 0.12;
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`);
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', isReview ? '#fb7185' : '#38bdf8');
+      path.setAttribute('stroke-width', '1.6');
+      path.setAttribute('stroke-opacity', '0.78');
+      path.style.transition = 'opacity 0.48s ease-out';
+      raySvg.appendChild(path);
+
+      // 飞轮边缘发射点微光脉冲
+      const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      dot.setAttribute('cx', sx.toFixed(1));
+      dot.setAttribute('cy', sy.toFixed(1));
+      dot.setAttribute('r', '4');
+      dot.setAttribute('fill', isReview ? '#f43f5e' : '#2563eb');
+      dot.setAttribute('fill-opacity', '0.85');
+      dot.style.transition = 'opacity 0.35s ease-out';
+      raySvg.appendChild(dot);
+
+      // 2. 缩略图严格沿着同一条贝塞尔流光弧线飞入目标分类卡片
+      const f = document.createElement('img');
+      f.src = node.item.thumb_url;
+      f.className = 'flyer';
+      f.style.left = '0px';
+      f.style.top = '0px';
+      $('fly-layer').appendChild(f);
+
+      const dur = 360;
+      const t0 = performance.now();
+      function anim(now) {
+        const t = Math.min(1, (now - t0) / dur);
+        const u = 1 - Math.pow(1 - t, 3);
+        const omt = 1 - u;
+        const x = omt * omt * sx + 2 * omt * u * mx + u * u * ex - 20;
+        const y = omt * omt * sy + 2 * omt * u * my + u * u * ey - 20;
+        f.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${1.08 - 0.38 * u})`;
+        f.style.opacity = t > 0.85 ? (1 - (t - 0.85) / 0.15) : 1;
+        if (t < 1) {
+          requestAnimationFrame(anim);
+        } else {
+          f.remove();
+          landCard(node.item, card);
+          dot.style.opacity = '0';
+          setTimeout(() => { path.style.opacity = '0'; }, 160);
+          setTimeout(() => { path.remove(); dot.remove(); }, 680);
+        }
+      }
+      requestAnimationFrame(anim);
+    }
+
+    function landCard(item, card) {
+      const numEl = card.querySelector('.cat-num');
+      numEl.textContent = Number(numEl.textContent) + 1;
+      card.classList.add('hit');
+      setTimeout(() => card.classList.remove('hit'), 140);
+
+      const grid = card.querySelector('.thumb-grid');
+      if (grid.children.length < 8) {
+        const wrap = document.createElement('div');
+        wrap.className = 't-wrap';
+        wrap.innerHTML = `<img src="${item.thumb_url}" />${item.media_type === 'video' ? '<span class="play-badge">▶</span>' : ''}`;
+        grid.appendChild(wrap);
+      }
+
+      if (item.group === 'review') {
+        $('s-review').textContent = Number($('s-review').textContent) + 1;
+        $('s-review-t').textContent = '/' + data.items.filter(x => x.group === 'review' && x.classified).length;
+      } else if (item.media_type === 'video') {
+        $('s-video').textContent = Number($('s-video').textContent) + 1;
+      } else {
+        $('s-photo').textContent = Number($('s-photo').textContent) + 1;
+      }
+    }
+
+    function getPhotoCategories() {
+      return $('photoCatsInput').value
+        .split(/[、,，\n]+/)
+        .map(s => s.trim())
+        .filter(Boolean);
+    }
+
+    async function discoverTaxonomy() {
+      if (!data) return false;
+      savePrefs();
+      const apiBase = $('apiBase').value.trim();
+      const apiKey = $('apiKey').value.trim();
+      const model = $('apiModel').value.trim();
+      if (!apiKey) {
+        alert('请先在顶部填入你的视觉模型 API Key');
+        return false;
+      }
+      $('btnDiscover').disabled = true;
+      $('statusText').textContent = '✨ 第 1 步：AI 正在均匀抽样 12 张真图，为你的文件夹定制专属分类方案...';
+      try {
+        const resp = await fetch('/api/discover-taxonomy', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ folder: data.folder, api_base: apiBase, api_key: apiKey, model, sample_size: 12 })
+        }).then(x => x.json());
+        $('btnDiscover').disabled = false;
+        if (!resp.ok) {
+          $('statusText').textContent = '抽样定制分类失败：' + resp.error;
+          return false;
+        }
+        const pCats = resp.photo_categories || [];
+        videoCategories = resp.video_categories || [];
+        $('photoCatsInput').value = pCats.join('、');
+        $('statusText').textContent = `✅ 已根据你文件夹真实画面定制 6 个专属分类：【${pCats.join(' / ')}】（可在上方微调名称，满意后点「▶ 真AI看图归类」）`;
+        return true;
+      } catch (e) {
+        $('btnDiscover').disabled = false;
+        $('statusText').textContent = '抽样请求失败：' + e.message;
+        return false;
+      }
+    }
+
+    async function clearProgress() {
+      if (!data || running) return;
+      await fetch('/api/clear-progress', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ folder: data.folder })
+      });
+      await scan();
+      $('statusText').textContent = '✅ 已清空旧进度表（原文件 0 改动），可以按新的专属分类重新归类！';
+    }
+
+    // 真实视觉 AI 5 路并发边转飞轮、边齐发射线、每满 10 个自动写进度表支持断点续传
+    async function runRealAI() {
+      if (!data || running) return;
+      savePrefs();
+      const apiBase = $('apiBase').value.trim();
+      const apiKey = $('apiKey').value.trim();
+      const model = $('apiModel').value.trim();
+      if (!apiKey) {
+        alert('请先在顶部填入你的视觉模型 API Key（仅存于本机浏览器，不上传任何服务器）');
+        return;
+      }
+
+      // 如果还没生成本文件夹专属分类，自动先跑第 1 步抽样定制，绝不套用死板模板！
+      let photoCats = getPhotoCategories();
+      if (!photoCats.length) {
+        const ok = await discoverTaxonomy();
+        if (!ok) return;
+        photoCats = getPhotoCategories();
+      }
+
+      running = true;
+      stopRequested = false;
+      $('btnAiRun').textContent = '⏹ 暂停（随时可断点续传）';
+      $('btnReplay').disabled = true;
+      $('btnClearProg').disabled = true;
+      resetBoard(true);
+      startWheelSpin(14); // 飞轮真实滚动起来！
+
+      const total = nodes.length;
+      const doneRecords = [];
+      let remaining = total;
+      let cursor = 0;
+      let savedCount = 0;
+      let lastErr = '';
+
+      async function saveCheckpoint(force = false) {
+        if (!force && doneRecords.length - savedCount < 10) return;
+        savedCount = doneRecords.length;
+        try {
+          await fetch('/api/save-progress', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ folder: data.folder, records: doneRecords, batch_size: 50 })
+          });
+        } catch (_) {}
+      }
+
+      async function worker() {
+        while (!stopRequested) {
+          const i = cursor++;
+          if (i >= total) break;
+          const node = nodes[i];
+          const it = node.item;
+
+          if (!it.classified) {
+            node.el.classList.add('active');
+            $('statusText').textContent = `真 AI 5路并发识图中（已完成 ${doneRecords.length}/${total}）：${it.name} ...`;
+            const allowedCats = it.media_type === 'video' ? videoCategories : photoCats;
+            try {
+              const resp = await fetch('/api/classify-one', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                  path: it.path,
+                  media_type: it.media_type,
+                  is_duplicate: it.is_duplicate,
+                  api_base: apiBase,
+                  api_key: apiKey,
+                  model,
+                  allowed_categories: allowedCats,
+                })
+              }).then(x => x.json());
+
+              node.el.classList.remove('active');
+              if (!resp.ok) {
+                lastErr = resp.error;
+                stopRequested = true;
+                break;
+              }
+              it.group = resp.data.group;
+              it.category = resp.data.category;
+              it.summary = resp.data.summary;
+              it.classified = true;
+
+              // 方案 A 动态扩充：若 AI 遇到全新题材并新增了分类（上限 9 类），实时同步到分类表供后续复用
+              if (it.group === 'photo' && it.category && !photoCats.includes(it.category) && photoCats.length < 9) {
+                photoCats.push(it.category);
+                $('photoCatsInput').value = photoCats.join('、');
+              } else if (it.group === 'video' && it.category && !videoCategories.includes(it.category) && videoCategories.length < 6) {
+                videoCategories.push(it.category);
+              }
+            } catch (e) {
+              node.el.classList.remove('active');
+              lastErr = e.message;
+              stopRequested = true;
+              break;
+            }
+          }
+
+          doneRecords.push({
+            name: it.name,
+            group: it.group,
+            category: it.category,
+            summary: it.summary || '',
+            status: 'AI已识别',
+          });
+
+          node.el.classList.add('done');
+          remaining--;
+          $('s-pending').textContent = remaining;
+          const card = ensureCard(it.group, it.category);
+          launchWithRay(node, card);
+          await saveCheckpoint(false);
+        }
+      }
+
+      const CONCURRENCY = 5;
+      await Promise.all(Array.from({ length: Math.min(CONCURRENCY, total) }, () => worker()));
+      await saveCheckpoint(true);
+      stopWheelSpin();
+
+      running = false;
+      $('btnAiRun').textContent = '▶ 真AI看图归类';
+      $('btnReplay').disabled = doneRecords.length === 0;
+      $('btnArchive').disabled = doneRecords.length === 0;
+      $('btnClearProg').disabled = doneRecords.length === 0;
+      if (lastErr) {
+        $('statusText').textContent = `已暂停（已保存前 ${doneRecords.length} 条进度可续传）：${lastErr}`;
+      } else {
+        $('statusText').textContent = `✅ 已完成 ${doneRecords.length}/${total} 个真 AI 看图分类并写入 整理进度表.csv！现在点「沉浸录屏」+「↻ 0费用重播飞轮」即可录 7 秒漫天飞轮高燃镜头！`;
+      }
+    }
+
+    // 0 费用重播真实分类飞轮（飞轮高速滚动 + 漫天射线齐发，专拍 7 秒黄金开头！）
+    async function replayWheel() {
+      if (!data || running) return;
+      const readyNodes = nodes.filter(n => n.item.classified);
+      if (!readyNodes.length) return;
+      running = true;
+      $('btnReplay').disabled = true;
+      $('btnAiRun').disabled = true;
+      resetBoard(true);
+      startWheelSpin(28); // 飞轮高速平滑滚动！
+
+      const total = readyNodes.length;
+      $('s-pending').textContent = total;
+      const interval = Math.max(18, Math.min(55, Math.round(7500 / Math.max(1, total))));
+
+      for (let i = 0; i < total; i++) {
+        const node = readyNodes[i];
+        node.el.classList.add('done');
+        $('s-pending').textContent = total - i - 1;
+        const card = ensureCard(node.item.group, node.item.category);
+        launchWithRay(node, card);
+        await new Promise(r => setTimeout(r, interval));
+      }
+
+      setTimeout(() => {
+        stopWheelSpin();
+        running = false;
+        $('btnReplay').disabled = false;
+        $('btnAiRun').disabled = false;
+        $('statusText').textContent = `✅ 飞轮重播完成（共 ${total} 个真实分类文件 · 0 额外费用 · 0 误删）`;
+      }, 650);
+    }
+
+    async function archiveReal() {
+      if (!data) return;
+      $('btnArchive').disabled = true;
+      $('statusText').textContent = '正在安全复制文件到 _已整理/ 目录（绝不删原图）...';
+      const resp = await fetch('/api/execute', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ folder: data.folder, items: data.items, batch_size: 50 })
+      }).then(x => x.json());
+      $('btnArchive').disabled = false;
+      $('statusText').textContent = resp.ok
+        ? `✅ 真实归档成功！已复制 ${resp.copied} 个文件到 ${resp.output_dir}，整理进度表.csv 已生成（删除原文件数：0）`
+        : ('归档失败：' + resp.error);
+    }
+
+    $('btnPick').addEventListener('click', pickFolder);
+    $('btnScan').addEventListener('click', scan);
+    $('btnDiscover').addEventListener('click', discoverTaxonomy);
+    $('btnClearProg').addEventListener('click', clearProgress);
+    $('btnAiRun').addEventListener('click', () => {
+      if (running) { stopRequested = true; } else { runRealAI(); }
+    });
+    $('btnReplay').addEventListener('click', replayWheel);
+    $('btnFloatReplay').addEventListener('click', replayWheel);
+    $('btnArchive').addEventListener('click', archiveReal);
+    const toggleImm = async () => {
+      const entering = !document.body.classList.contains('immersive');
+      document.body.classList.toggle('immersive', entering);
+      try {
+        if (entering && !document.fullscreenElement) {
+          await document.documentElement.requestFullscreen();
+        } else if (!entering && document.fullscreenElement) {
+          await document.exitFullscreen();
+        }
+      } catch (_) {}
+      if (data && !running) setTimeout(() => resetBoard(false), 180);
+    };
+    document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement && document.body.classList.contains('immersive')) {
+        document.body.classList.remove('immersive');
+        if (data && !running) setTimeout(() => resetBoard(false), 120);
+      }
+    });
+    $('btnImmersive').addEventListener('click', toggleImm);
+    $('btnFloatExit').addEventListener('click', toggleImm);
+    $('btnTheme').addEventListener('click', () => {
+      const isLight = document.body.classList.toggle('theme-light');
+      $('btnTheme').textContent = isLight ? '🌌 科幻暗黑' : '☀️ 切换白底';
+      if (data && !running) resetBoard(false);
+    });
+
+    restorePrefs();
+  </script>
+</body>
+</html>
